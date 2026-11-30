@@ -38,6 +38,38 @@ func TestExtractCompletedDownloadNotesNoArchives(t *testing.T) {
 	}
 }
 
+// The search that decides whether to queue leaves out the types the extract
+// leaves out. A download that holds only those is not queued for an extract
+// that would find nothing and fail.
+func TestExtractCompletedDownloadSkipsExcludedTypes(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	// Fork: xtractr skips sheets with nothing to split (HW-126), so the cue
+	// needs a real FILE line and its image beside it.
+	cue := "FILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+	if err := os.WriteFile(filepath.Join(dir, "album.cue"), []byte(cue), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeSized(t, filepath.Join(dir, "album.flac"), 20)
+	writeSized(t, filepath.Join(dir, "disc.iso"), 20)
+
+	unpack, item := newSyncthingItem(t, dir, 0)
+	item.Syncthing = false
+	unpack.extractCompletedDownload("Show.Name", time.Now(), item)
+
+	if item.Status != WAITING || item.Note != noteNoExtractable {
+		t.Fatalf("cue sheet and disc image: status %s note %q, want waiting with a note", item.Status, item.Note)
+	}
+
+	item.SplitFlac = true
+	unpack.extractCompletedDownload("Show.Name", time.Now(), item)
+
+	if item.Status != QUEUED {
+		t.Fatalf("cue sheet with split_flac: status %s note %q, want queued", item.Status, item.Note)
+	}
+}
+
 func TestExtractCompletedDownloadKeepsStartDelayQuiet(t *testing.T) {
 	t.Parallel()
 
@@ -85,7 +117,7 @@ func TestExtractCompletedDownloadNotesWaitingSyncthing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "syncthing.tmp"), []byte("tmp"), defaultFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".syncthing.show.r00.tmp"), []byte("tmp"), defaultFileMode); err != nil {
 		t.Fatal(err)
 	}
 
