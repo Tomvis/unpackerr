@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golift.io/starr/lidarr"
@@ -212,6 +213,28 @@ func (u *Unpackerr) filterSplitOutputs(
 	return filterManualImportToNumberedTracks(allOutputs)
 }
 
+// dropTracklessOutputs removes the files Lidarr matched to no track, and returns the names it removed.
+// Lidarr's list includes them, but importing one fails with "Sequence contains no elements". By then it
+// has already removed the existing files of the album it guessed, because we ask it to replace them.
+func dropTracklessOutputs(outputs []*lidarr.ManualImportOutput) ([]*lidarr.ManualImportOutput, []string) {
+	kept := make([]*lidarr.ManualImportOutput, 0, len(outputs))
+
+	var dropped []string
+
+	for _, out := range outputs {
+		switch {
+		case out == nil:
+			continue
+		case slices.ContainsFunc(out.Tracks, func(track *lidarr.Track) bool { return track != nil }):
+			kept = append(kept, out)
+		default:
+			dropped = append(dropped, crossPlatformBase(out.Path))
+		}
+	}
+
+	return kept, dropped
+}
+
 // importSplitFlacTracks runs in a goroutine after a Lidarr CUE split completes.
 // It asks Lidarr for the manual import list for the extract folder and sends the ManualImport command
 // so Lidarr imports the track files.
@@ -252,6 +275,12 @@ func (u *Unpackerr) importSplitFlacTracks(item *Extract, server *LidarrConfig) {
 	if len(outputs) == 0 {
 		u.Printf("[Lidarr] No split track files to import (folder: %s)", item.Path)
 		return
+	}
+
+	outputs, dropped := dropTracklessOutputs(outputs)
+	if len(dropped) > 0 {
+		u.Printf("[Lidarr] Not importing %d split files that Lidarr matched to no track: %s (folder: %s)",
+			len(dropped), strings.Join(dropped, ", "), item.Path)
 	}
 
 	cmd := lidarr.ManualImportCommandFromOutputs(outputs, true)
