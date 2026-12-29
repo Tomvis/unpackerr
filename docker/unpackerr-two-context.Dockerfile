@@ -17,6 +17,9 @@ FROM ${GO_IMAGE} AS builder
 # 2026-09-27 merge; mirrors the repo-root Dockerfile).
 RUN apk add --no-cache git nodejs npm
 
+# xtractr can release before unpackerr's go.mod follows; raise its indirect pins to match the replace (HW-468).
+ENV GOFLAGS=-mod=mod
+
 COPY xtractr /xtractr
 WORKDIR /src
 COPY unpackerr/main.go unpackerr/go.mod unpackerr/go.sum ./
@@ -37,7 +40,7 @@ ARG VERSION
 ARG ITERATION
 ARG COMMIT
 
-ENV GOFLAGS="-trimpath -mod=readonly -modcacherw"
+ENV GOFLAGS="-trimpath -mod=mod -modcacherw"
 ENV GOOS=${TARGETOS}
 ENV GOARCH=${TARGETARCH}
 
